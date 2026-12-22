@@ -1,0 +1,1 @@
+export default {content:['./index.html','./src/**/*.{ts,tsx}'],theme:{extend:{colors:{bg:'var(--bg)',surface:'var(--surface)',elevated:'var(--surface-elevated)',label:'var(--label)',accent:'var(--accent)',live:'var(--live)'},borderRadius:{md:'12px',lg:'16px',xl:'20px',sheet:'28px'}}},plugins:[]}
