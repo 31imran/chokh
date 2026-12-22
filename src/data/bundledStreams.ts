@@ -1,7 +1,6 @@
-// Bundled stream playlists, Live TV portals, Jellyfin servers, and known stream portals.
-// Exceptions intentionally excluded:
-//   - http://103.107.160.37/FTP/TVSeries (FTP folder, not a live stream)
-//   - http://livetv.php (incomplete/broken URL)
+// Bundled stream playlists, Live TV portals, Jellyfin servers, known stream portals,
+// and bundled/known FTP & BDIX media servers.
+import {BUNDLED_FTP_ENTRIES, KNOWN_FTP_ENTRIES} from './ftpStreams';
 
 export type StreamKind = 'M3U' | 'LiveTV' | 'Jellyfin' | 'FTP';
 
@@ -9,7 +8,10 @@ export interface BundledStream {
   name: string;
   url: string;
   kind: StreamKind;
-  group: 'playlist' | 'bundled-live' | 'jellyfin' | 'known';
+  group: 'playlist' | 'bundled-live' | 'jellyfin' | 'known' | 'bundled-ftp' | 'known-ftp';
+  cat?: string;
+  roots?: string[];
+  isJellyfin?: boolean;
 }
 
 export const M3U_PLAYLISTS: BundledStream[] = [
@@ -142,9 +144,34 @@ export const KNOWN_STREAM_PORTALS: BundledStream[] = KNOWN_STREAM_URLS
     group: 'known' as const,
   }));
 
+export const BUNDLED_FTP_SERVERS: BundledStream[] = BUNDLED_FTP_ENTRIES.map(e => ({
+  name: e.name,
+  url: e.url,
+  kind: 'FTP' as const,
+  group: 'bundled-ftp' as const,
+  cat: e.cat,
+  roots: e.roots,
+  isJellyfin: e.isJellyfin,
+}));
+
+export const KNOWN_FTP_SERVERS: BundledStream[] = KNOWN_FTP_ENTRIES.map(e => ({
+  name: e.name,
+  url: e.url,
+  kind: 'FTP' as const,
+  group: 'known-ftp' as const,
+  cat: e.cat,
+}));
+
+export const ALL_FTP_SERVERS: BundledStream[] = [
+  ...BUNDLED_FTP_SERVERS,
+  ...KNOWN_FTP_SERVERS,
+];
+
 export const ALL_BUNDLED_STREAMS: BundledStream[] = [
   ...M3U_PLAYLISTS,
   ...BUNDLED_LIVE_TV,
   ...JELLYFIN_SERVERS,
   ...KNOWN_STREAM_PORTALS,
+  ...BUNDLED_FTP_SERVERS,
+  ...KNOWN_FTP_SERVERS,
 ];

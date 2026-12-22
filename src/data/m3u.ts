@@ -6,6 +6,8 @@ export interface M3uChannel {
   url: string;
   group: string;
   logo?: string;
+  sourceName?: string;
+  sourceUrl?: string;
 }
 
 function attr(line: string, key: string): string {
@@ -22,8 +24,25 @@ function hashId(str: string): string {
   return `m3u-${(h >>> 0).toString(36)}`;
 }
 
-export function parseM3u(text: string): M3uChannel[] {
-  const lines = text.split(/\r?\n/);
+export function isPrivateHostUrl(url: string): boolean {
+  try {
+    const h = new URL(url).hostname;
+    return (
+      /^10\./.test(h) ||
+      /^192\.168\./.test(h) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
+      /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(h) ||
+      /^127\./.test(h) ||
+      h === 'localhost'
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function parseM3u(text: string, maxChannels?: number): M3uChannel[] {
+  const clean = text.replace(/^\uFEFF/, '');
+  const lines = clean.split(/\r?\n/);
   const out: M3uChannel[] = [];
   const seen = new Set<string>();
   let pendingName = '';
@@ -44,20 +63,17 @@ export function parseM3u(text: string): M3uChannel[] {
     }
     if (line.startsWith('#')) continue;
     if (/^https?:\/\//i.test(line)) {
-      if (seen.has(line)) {
-        pendingName = '';
-        pendingGroup = 'General';
-        pendingLogo = '';
-        continue;
+      if (!seen.has(line)) {
+        seen.add(line);
+        out.push({
+          id: hashId(line),
+          name: pendingName || line.split('/').pop() || 'Stream',
+          url: line,
+          group: pendingGroup || 'General',
+          logo: pendingLogo || undefined,
+        });
+        if (maxChannels && out.length >= maxChannels) break;
       }
-      seen.add(line);
-      out.push({
-        id: hashId(line),
-        name: pendingName || line.split('/').pop() || 'Stream',
-        url: line,
-        group: pendingGroup || 'General',
-        logo: pendingLogo || undefined,
-      });
       pendingName = '';
       pendingGroup = 'General';
       pendingLogo = '';
@@ -68,36 +84,40 @@ export function parseM3u(text: string): M3uChannel[] {
 
 export async function fetchM3uPlaylist(
   url: string,
-  timeoutMs = 15_000,
-): Promise<{channels: M3uChannel[]; error?: string}> {
+  timeoutMs?: number,
+  maxChannels?: number,
+): Promise<{channels: M3uChannel[]; totalFound: number; error?: string}> {
+  const effectiveTimeout = timeoutMs ?? (isPrivateHostUrl(url) ? 3_500 : 12_000);
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const timer = setTimeout(() => ctrl.abort(), effectiveTimeout);
   try {
     const res = await fetch(url, {signal: ctrl.signal});
     if (!res.ok) {
-      return {channels: [], error: `Playlist HTTP ${res.status}`};
+      return {channels: [], totalFound: 0, error: `HTTP ${res.status}`};
     }
     const text = await res.text();
     if (!text.trim()) {
-      return {channels: [], error: 'Playlist is empty.'};
+      return {channels: [], totalFound: 0, error: 'Playlist is empty.'};
     }
-    const channels = parseM3u(text);
+    const extinfCount = (text.match(/#EXTINF/g) || []).length;
+    const channels = parseM3u(text, maxChannels);
     // If it's a single HLS media playlist (.m3u8) with segment lines instead of #EXTINF channels,
     // treat the playlist URL itself as one playable stream.
     if (channels.length === 0 && /#EXTM3U/i.test(text) && /\.m3u8?($|\?)/i.test(url)) {
       return {
         channels: [{id: hashId(url), name: 'Live Stream', url, group: 'Direct'}],
+        totalFound: 1,
       };
     }
     if (channels.length === 0) {
-      return {channels: [], error: 'No playable http(s) stream links found in this playlist.'};
+      return {channels: [], totalFound: 0, error: 'No playable stream links found.'};
     }
-    return {channels};
+    return {channels, totalFound: Math.max(extinfCount, channels.length)};
   } catch (e: unknown) {
     const msg = e instanceof Error && e.name === 'AbortError'
-      ? 'Request timed out. ISP/local links only work on that network.'
-      : 'Could not load playlist (network/CORS/offline).';
-    return {channels: [], error: msg};
+      ? (isPrivateHostUrl(url) ? 'Local ISP network required' : 'Timed out')
+      : (isPrivateHostUrl(url) ? 'Local ISP network required' : 'Unreachable / blocked');
+    return {channels: [], totalFound: 0, error: msg};
   } finally {
     clearTimeout(timer);
   }
